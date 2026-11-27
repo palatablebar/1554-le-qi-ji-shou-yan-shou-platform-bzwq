@@ -2,6 +2,7 @@ from collections import Counter
 from math import fsum
 from statistics import median
 
+from .borrowed_evidence import evaluate_borrowed_evidence, identify_new_cohorts
 from .contracts import ShiftReport, ReferenceProfile
 from .operating_reference import evaluate_domains
 

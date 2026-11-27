@@ -15,4 +15,15 @@
 docker compose exec -T app python -m instrumentdesk.entry evaluate --input sample_data/consignment_notes_sample.json --capacity 9
 ```
 
-在网页筛选单号、作业区或原因，点击结果中的单号查看完整字段与处置证据。下载 JSON 可检视结果、对照原始资料摘要和模型特征版本。
+在网页筛选单号、作业区、原因或供证门店，点击结果中的单号查看完整字段、新店借证留一明细与琴台工位去向。下载 JSON 可检视结果、对照原始资料摘要和模型特征版本。
+
+### 新店借证核对
+
+门店分组环节（`shop_mix`）的「新店借证」表列出每张新店当班琴的供证门店、供证店数、借证估计和留一检验结论。点开单号可在单据详情查看逐店留一的校准方式、校准/阳性实绩、留一估计与是否跨线：
+
+- `BORROW_STABLE`：撤去任一供证店结论均不跨线且校准保持双类，正常进入派单；
+- `BORROW_RISK_FLIPS`：撤店后二验结论跨线，转人工判读；
+- `BORROW_CALIBRATION_SINGLE_CLASS`：撤店后校准只剩一类实绩，转人工判读；
+- `BORROW_NO_COVERAGE`：没有量测覆盖的供证店，转人工判读。
+
+转人工与暂停的琴不占工位，工位余额仍满足「已用 + 结余 = 本班额度」。

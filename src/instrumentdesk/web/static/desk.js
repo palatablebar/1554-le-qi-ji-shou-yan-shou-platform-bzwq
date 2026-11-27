@@ -73,6 +73,34 @@ function showTables(target, records, options={}) {
     for (const group of groups.values()) target.append(rowsTable(group,Object.keys(group[0]),options));
 }
 
+function renderBorrowedEvidence(card, row) {
+    const borrow = row.borrowed;
+    if (!borrow) return;
+    card.append(node('h3','新店借证','inner-heading'));
+    const summary = node('dl',undefined,'record-fields');
+    summary.append(node('dt','新店分组'),node('dd',borrow['新店分组']));
+    summary.append(node('dt','供证门店'),node('dd',borrow['供证门店']));
+    summary.append(node('dt','借证估计'),node('dd',borrow['借证估计']));
+    summary.append(node('dt','留一检验'),node('dd',`${borrow['留一检验']} · ${borrow['处置原因']}`));
+    summary.append(node('dt','基线校准'),node('dd',`${borrow['基线校准']}（实绩 ${borrow['校准实绩']}，阳性 ${borrow['阳性实绩']}）`));
+    card.append(summary);
+    const loo = borrow['留一明细'].map(item => ({
+        '撤去门店': item['撤去门店'], '校准方式': item['校准方式'],
+        '校准实绩': item['校准实绩'], '阳性实绩': item['阳性实绩'],
+        '留一估计': item['留一估计'], '二验跨线': item['二验跨线'] ? '跨线' : '—',
+        '单类实绩': item['单类实绩'] ? '只剩一类' : '—',
+    }));
+    if (loo.length) showTables(card, loo);
+}
+
+function renderBenchDestination(card, row) {
+    const plan = ledger.sections.find(section => section.operating_rows);
+    const fieldNotes = plan?.operating_rows.filter(item => item['关联单据'] === row.key);
+    if (!fieldNotes?.length) return;
+    card.append(node('h3',`${plan.operating_title} · 工位去向`,'inner-heading'));
+    showTables(card, fieldNotes);
+}
+
 function renderMeasurements(card, row) {
     const labels = ledger.measures;
     const snapshot = node('dl',undefined,'record-fields');
@@ -108,12 +136,8 @@ function showDetail() {
         const details = node('dl',undefined,'record-fields');
         Object.entries(order).forEach(([key,title]) => details.append(node('dt',title),node('dd',currentItem[key])));
         card.append(details);
-        const plan = ledger.sections.find(section => section.operating_rows);
-        const fieldNotes = plan?.operating_rows.filter(item => item['关联单据'] === currentItem.key);
-        if (fieldNotes?.length) {
-            card.append(node('h3',plan.operating_title,'inner-heading'));
-            showTables(card,fieldNotes);
-        }
+        renderBorrowedEvidence(card,currentItem);
+        renderBenchDestination(card,currentItem);
         renderMeasurements(card,currentItem);
         return;
     }
@@ -150,8 +174,13 @@ function showQueue() {
     if (!ledger) return;
     const sought = byId('filter').value.trim().toLocaleLowerCase('zh-CN');
     const state = byId('status-filter').value;
-    const rows = ledger.rows.filter(item => (!state || item.state === state) &&
-          (!sought || [item.key,item.zone,item.reason,item.evidence].some(text => text.toLocaleLowerCase('zh-CN').includes(sought))));
+    const rows = ledger.rows.filter(item => {
+        if (state && item.state !== state) return false;
+        if (!sought) return true;
+        const borrowText = item.borrowed ? [item.borrowed['处置原因'], ...item.borrowed['供证门店']] : [];
+        return [item.key,item.zone,item.reason,item.evidence,...borrowText]
+            .some(text => String(text).toLocaleLowerCase('zh-CN').includes(sought));
+    });
     byId('row-count').textContent = `${rows.length}/${ledger.rows.length} 条`;
     byId('work-rows').replaceChildren(rows.length ? rowsTable(rows,visibleOrder,{labels:order,choose:inspect}) : node('p','当前条件下没有匹配单据','empty'));
 }

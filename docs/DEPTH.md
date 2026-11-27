@@ -13,7 +13,7 @@ AI/ML · 传统ML · 中型
 | M3 | 验收证据 | 原始数据到特征 | `src/instrumentdesk/instrument_evidence/service.py` | `tests/test_instrument_evidence.py` |
 | M4 | 退货先验 | 训练及可重复推断 | `src/instrumentdesk/return_prior_claim/service.py` | `tests/test_return_prior_claim.py` |
 | M5 | 寄售回放 | 回放误差及可信区间 | `src/instrumentdesk/consignment_eval/service.py` | `tests/test_consignment_eval.py` |
-| M6 | 门店分组 | 差异定位和外推审查 | `src/instrumentdesk/shop_mix/service.py` | `tests/test_shop_mix.py` |
+| M6 | 门店分组 | 差异定位、外推审查与新店借证留一 | `src/instrumentdesk/shop_mix/service.py`、`src/instrumentdesk/shop_mix/borrowed_evidence.py` | `tests/test_shop_mix.py`、`tests/test_borrowed_evidence.py` |
 | M7 | 二次验收 | 硬规则与额度分配 | `src/instrumentdesk/authentication_window/service.py` | `tests/test_authentication_window.py` |
 | M8 | 品相签记 | 单据及额度证据 | `src/instrumentdesk/condition_note/service.py` | `tests/test_condition_note.py` |
 
@@ -30,3 +30,5 @@ AI/ML · 传统ML · 中型
 | TRAP-44 | 校准样本不足 | 分派前转人工判读并保留原因 | `src/instrumentdesk/consignment_eval/service.py` | `tests/test_consignment_eval.py::test_empty_calibration_requires_review` |
 | TRAP-53 | 单条推断与混批 | 复用冻结参数，各条估计完全一致 | `src/instrumentdesk/return_prior_claim/service.py` | `tests/test_return_prior_claim.py::test_input_batch_invariance` |
 | TRAP-54 | 特征版本与模型不配对 | 拒绝继续推断并要求重拟合 | `src/instrumentdesk/return_prior_claim/service.py` | `tests/test_return_prior_claim.py::test_mismatched_model_input_version_fails` |
+| TRAP-61 | 撤去供证店后二验跨线或校准只剩一类 | 该琴转人工且不占工位，同班稳健琴照常派单 | `src/instrumentdesk/shop_mix/borrowed_evidence.py` | `tests/test_borrowed_evidence.py::test_risk_flip_under_leave_one_out_forces_manual_review` |
+| TRAP-62 | 新店实绩混入借证训练 | 新店仅在当班窗出现，供证店只取成熟窗有覆盖的作业区 | `src/instrumentdesk/shop_mix/borrowed_evidence.py` | `tests/test_pipeline_borrowing.py::test_preset_new_store_borrows_and_reaches_bench` |

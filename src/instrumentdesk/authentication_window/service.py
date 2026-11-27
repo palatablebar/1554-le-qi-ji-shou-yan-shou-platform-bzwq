@@ -41,7 +41,7 @@ def confidence_weight(estimate, cutoff):
     return bounded / (1 + bounded)
 
 
-def recommend(assessment, attention, policy):
+def recommend(assessment, attention, policy, borrowed_review=None, borrowed_reasons=None):
     raw = assessment.raw
     data = measures(raw.input_values)
     estimate = assessment.estimate
@@ -50,6 +50,8 @@ def recommend(assessment, attention, policy):
     cost = expected_load(data)
     if not isfinite(estimate) or not 1 <= cost <= 12:
         raise ValueError('处置量不在有效范围')
+    borrowed_review = borrowed_review or frozenset()
+    borrowed_reasons = borrowed_reasons or {}
     if domain_codes and domain_codes[0].hard:
         state = '暂停'
         reason = domain_codes[0].rule_id
@@ -58,6 +60,10 @@ def recommend(assessment, attention, policy):
         state = '人工判读'
         reason = 'OUT_OF_REFERENCE' if raw.key in attention else 'INSUFFICIENT_CALIBRATION'
         summary = '分布偏移或校准量不足，需核对原始单据'
+    elif raw.key in borrowed_review:
+        state = '人工判读'
+        reason = borrowed_reasons.get(raw.key, 'BORROW_REVIEW')
+        summary = '借证留一检验不稳，转人工判读，不占本班工位'
     elif domain_codes or estimate >= policy.trigger:
         state = '候选'
         reason = domain_codes[0].rule_id if domain_codes else 'ABOVE_TRIGGER'
@@ -97,12 +103,12 @@ class ShiftAllocation:
         return True
 
 
-def allocate(assessments, attention, policy):
+def allocate(assessments, attention, policy, borrowed_review=None, borrowed_reasons=None):
     desk=ShiftAllocation(policy)
     triaged={}
     route=[]
     for observation in assessments:
-        ticket=recommend(observation,attention,policy)
+        ticket=recommend(observation,attention,policy,borrowed_review,borrowed_reasons)
         if ticket.key in triaged:
             raise ValueError('出现重复作业单据')
         triaged[ticket.key]=ticket
@@ -120,8 +126,9 @@ def allocate(assessments, attention, policy):
     return Plan(tuple(rowlist),policy.capacity,desk.remainder,tuple(sorted(desk.load.items())))
 
 
-def plan_jobs(assessments, attention, capacity, mode='balanced'):
-    return allocate(assessments, frozenset(attention), Policy.select(capacity, mode))
+def plan_jobs(assessments, attention, capacity, mode='balanced', borrowed_review=None, borrowed_reasons=None):
+    return allocate(assessments, frozenset(attention), Policy.select(capacity, mode),
+                    frozenset(borrowed_review or ()), dict(borrowed_reasons or {}))
 
 
 def action_evidence(plan):

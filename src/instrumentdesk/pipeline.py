@@ -50,8 +50,9 @@ def stage_at(index, details, records, issues=()):
     return {'key': code, 'title': title, 'summary': details, 'records': list(records), 'errors': list(issues)}
 
 
-def rows_for(plan, scored, vectors):
+def rows_for(plan, scored, vectors, borrowed=None):
     by_key = {item.key: item for item in scored}
+    borrowed_by_key = {item.key: item for item in borrowed.tickets} if borrowed else {}
     factor_names = ('磨损和历史维修', '试奏修正的校准时差', '细节证据密度', '挂牌价偏差', '溢价时的维修负担')
     order = []
     for job in plan.jobs:
@@ -62,9 +63,18 @@ def rows_for(plan, scored, vectors):
         else:
             driver = ' · '.join(f'{amount:+.2f}' for amount in point.contributions)
         interval = ('–' if job.lower is None else f'{job.lower:.2f}–{job.upper:.2f}')
+        ticket = borrowed_by_key.get(job.key)
+        borrow_view = None
+        if ticket is not None:
+            borrow_view = {'新店分组': ticket.cohort, '供证门店': list(ticket.supporters),
+                           '借证估计': round(ticket.estimate, 4), '留一检验': '稳健' if ticket.stable else '转人工',
+                           '处置原因': ticket.reason, '留一明细': list(ticket.leave_one_out),
+                           '基线校准': ticket.base_method, '校准实绩': ticket.base_sample_size,
+                           '阳性实绩': ticket.base_positives}
         order.append({'key': job.key, 'zone': job.cohort, 'estimate': job.estimate, 'interval': interval,
                       'state': job.state, 'cost': job.cost, 'reason': job.reason, 'evidence': job.summary,
                       'drivers': driver, 'missing': len(point.missing), 'hits': list(job.rule_hits),
+                      'borrowed': borrow_view,
                       'measurements': dict(zip(('wear_grade', 'repair_count', 'setup_age', 'photos', 'price_index', 'play_log'), point.input_values, strict=True)),
                       'unmeasured': list(point.missing), 'operations': feature_service.business_factors(vectors[job.key])})
     return order
@@ -79,6 +89,14 @@ def comparison_rows(predictions):
 def replay_metrics(report):
     result = [{'label': '回放实绩样本', 'value': report.count}, {'label': '回放绝对误差', 'value': report.mae}]
     return result
+
+
+def borrowed_evidence(report):
+    if not report.tickets:
+        return []
+    header = [{'新店借证': '供证门店', '门店': '、'.join(report.supporters) or '—',
+               '转人工单量': len(report.review_keys), '新店分组': '、'.join(report.new_cohorts)}]
+    return header + report.evidence_rows()
 
 
 def execute(documents, capacity=12, mode='balanced', *, as_of=96):
@@ -103,7 +121,12 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     baseline = monitor_service.fit_baseline(features.train, state.fingerprint)
     drift = monitor_service.scan_current(baseline, features.live, state.fingerprint)
     coverage = monitor_service.coverage_by_group(features.calibration, features.live)
-    allocation = dispatch_service.plan_jobs(checked_live, drift.domain, capacity, mode)
+    borrowed = monitor_service.evaluate_borrowed_evidence(features, checked_live, state.fingerprint)
+    # 借证留一稳健的新店琴不再因"未知作业区"偏移转人工；不稳的琴并入人工且不占工位。
+    stable_borrowed = {item.key for item in borrowed.tickets if item.stable}
+    drift_attention = tuple(key for key in drift.domain if key not in stable_borrowed)
+    allocation = dispatch_service.plan_jobs(checked_live, drift_attention, capacity, mode,
+                                            borrowed.review_keys, borrowed.review_reasons)
     closed = audit_service.close_batch(documents, intake, windows, allocation, state.fingerprint, kernel.name, mode)
     states = dict(closed.totals.states)
     overview = [
@@ -114,7 +137,7 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         {'label': '额度结余', 'value': allocation.balance},
     ]
     vectors = {item.key: item for item in features.live}
-    row_list = rows_for(allocation, scored, vectors)
+    row_list = rows_for(allocation, scored, vectors, borrowed)
     operating_rows = dispatch_service.operating_ledger(row_list)
     overtime = calibration_service.boundary_diagnostics(evaluated, 0.5)
     sector = calibration_service.sector_replay(evaluated, 0.5)
@@ -129,7 +152,7 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         stage_at(2, '特征转换版本 ' + state.fingerprint, features_glance),
         stage_at(3, kernel.name, weight_rows + model_service.inspection_rows(kernel, features) + comparison_rows(scored)),
         stage_at(4, f'{fitted_calibration.method} · {performance.status} · {performance.count} 条回放实绩', calibration_service.calibration_evidence(performance) + [overtime] + sector),
-        stage_at(5, f'{drift.status} · {len(drift.domain)} 张单据需外推判读', monitor_service.shift_evidence(drift, coverage) + operating_shift),
+        stage_at(5, f'{drift.status} · {len(drift.domain)} 张单据需外推判读', monitor_service.shift_evidence(drift, coverage) + operating_shift + borrowed_evidence(borrowed)),
         stage_at(6, f'本班占用 {allocation.capacity-allocation.balance} / {allocation.capacity} 个工位单位', dispatch_service.action_evidence(allocation) + dispatch_service.operating_group(checked_live, allocation)),
         stage_at(7, f'处置凭证 {closed.stamp} · 额度守恒', audit_service.reconciliation_evidence(closed) + field_evidence['执行业务单']),
     ]
